@@ -10,33 +10,63 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as AdminRouteImport } from './routes/admin'
+import { Route as ApiGeneratePageRouteImport } from './routes/api/generate-page'
+import { Route as CriacaoIdRouteImport } from './routes/criacao.$id'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AdminRoute = AdminRouteImport.update({
+  id: '/admin',
+  path: '/admin',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiGeneratePageRoute = ApiGeneratePageRouteImport.update({
+  id: '/api/generate-page',
+  path: '/api/generate-page',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CriacaoIdRoute = CriacaoIdRouteImport.update({
+  id: '/criacao/$id',
+  path: '/criacao/$id',
+  getParentRoute: () => rootRouteImport,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/api/generate-page': typeof ApiGeneratePageRoute
+  '/criacao/$id': typeof CriacaoIdRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/api/generate-page': typeof ApiGeneratePageRoute
+  '/criacao/$id': typeof CriacaoIdRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/admin': typeof AdminRoute
+  '/api/generate-page': typeof ApiGeneratePageRoute
+  '/criacao/$id': typeof CriacaoIdRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/'
+  fullPaths: '/' | '/admin' | '/api/generate-page' | '/criacao/$id'
   fileRoutesByTo: FileRoutesByTo
-  to: '/'
-  id: '__root__' | '/'
+  to: '/' | '/admin' | '/api/generate-page' | '/criacao/$id'
+  id: '__root__' | '/' | '/admin' | '/api/generate-page' | '/criacao/$id'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  AdminRoute: typeof AdminRoute
+  ApiGeneratePageRoute: typeof ApiGeneratePageRoute
+  CriacaoIdRoute: typeof CriacaoIdRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -48,11 +78,35 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof IndexRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/admin': {
+      id: '/admin'
+      path: '/admin'
+      fullPath: '/admin'
+      preLoaderRoute: typeof AdminRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/generate-page': {
+      id: '/api/generate-page'
+      path: '/api/generate-page'
+      fullPath: '/api/generate-page'
+      preLoaderRoute: typeof ApiGeneratePageRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/criacao/$id': {
+      id: '/criacao/$id'
+      path: '/criacao/$id'
+      fullPath: '/criacao/$id'
+      preLoaderRoute: typeof CriacaoIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
   }
 }
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  AdminRoute: AdminRoute,
+  ApiGeneratePageRoute: ApiGeneratePageRoute,
+  CriacaoIdRoute: CriacaoIdRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

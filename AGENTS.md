@@ -28,3 +28,9 @@ use the editor.
   own key and store it in Secrets.
 - **Secrets.** Lovable manages them. Do not put secret values in the repo.
 <!-- LOVABLE:END -->
+
+## PR IA architecture
+- Use TanStack Start server routes for streamed Gateway Responses calls; secrets and model prompts stay server-only.
+- Store one UIMessage conversation and current HTML per owner-scoped Cloud project; project IDs come from dedicated creation URLs.
+- Reserve generation runs atomically in Cloud before inference; only server code writes usage, VIP claims and generated output.
+- Run generated HTML in an opaque sandbox iframe with restrictive CSP, never in the application DOM.
