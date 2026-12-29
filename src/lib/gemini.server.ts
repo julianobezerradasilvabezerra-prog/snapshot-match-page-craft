@@ -1,9 +1,9 @@
 export class GatewayError extends Error {
-  status: number;
+  status: number; httpStatus: number;
   constructor(message: string, status = 500) {
     super(message);
     this.name = "GatewayError";
-    this.status = status;
+    this.status = status; this.httpStatus = status;
   }
 }
 
@@ -66,7 +66,7 @@ export async function streamResponse(opts: any): Promise<any> {
       },
       body: JSON.stringify({
         model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
-        messages: toMessages(opts.input),
+        messages:[...(opts.instructions ? [{ role: "system", content: opts.instructions }] : []), ... toMessages(opts.input)],
         tools: tools.length ? tools : undefined,
         tool_choice: tools.length ? "auto" : undefined,
         stream: true,
