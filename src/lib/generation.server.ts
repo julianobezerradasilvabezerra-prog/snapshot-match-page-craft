@@ -1,4 +1,4 @@
-import { streamResponse, GatewayError } from "@lovable.dev/ai-gateway";
+import { streamResponse, GatewayError } from "./gemini.server";
 import { z } from "zod";
 import { authenticated } from "./projects.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
