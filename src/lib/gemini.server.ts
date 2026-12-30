@@ -43,7 +43,7 @@ function toMessages(input: any[]): any[] {
 }
 
 export async function streamResponse(opts: any): Promise<any> {
-  const apiKey = process.env.GEMINI_API_KEY || opts.apiKey;
+  const apiKey = process.env["GEMINI_API_KEY"] || opts.apiKey;
   if (!apiKey) throw new GatewayError("GEMINI_API_KEY nao configurada", 401);
 
   const tools = (opts.tools ?? []).map((t: any) => ({
@@ -65,7 +65,7 @@ export async function streamResponse(opts: any): Promise<any> {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify({
-        model: process.env.GEMINI_MODEL || "gemini-2.5-flash",
+        model: process.env["GEMINI_MODEL"] || "gemini-2.5-flash",
         messages:[...(opts.instructions ? [{ role: "system", content: opts.instructions }] : []), ... toMessages(opts.input)],
         tools: tools.length ? tools : undefined,
         tool_choice: tools.length ? "auto" : undefined,
