@@ -1,4 +1,4 @@
-import { streamResponse, GatewayError } from "@lovable.dev/ai-gateway";
+import { streamResponse, GeminiError } from "./gemini.server";
 import { z } from "zod";
 import { authenticated } from "./projects.server";
 import { supabaseAdmin } from "@/integrations/supabase/client.server";
@@ -96,7 +96,7 @@ export async function generatePage(request: Request) {
       try {
         send({ type: "status", text: "Entendendo seu pedido…" });
         const response = await streamResponse({
-          model: "openai/gpt-6-astra",
+          model: "gemini-2.5-flash",
           instructions,
           input: [
             {
@@ -108,7 +108,6 @@ export async function generatePage(request: Request) {
               content: m.parts.map((p) => p.text).join("\n"),
             })),
           ],
-          reasoning: { effort: "low" },
           max_output_tokens: 12000,
           tools: [
             {
@@ -163,10 +162,6 @@ export async function generatePage(request: Request) {
               characters: args.length,
             });
           } else if (event.type === "response.completed") complete = true;
-          else if (event.type === "response.incomplete")
-            throw new Error("A resposta não terminou. Seu projeto anterior foi preservado.");
-          else if (event.type === "response.refusal.delta")
-            throw new Error("Não posso atender a esse pedido. Tente um pedido diferente.");
         }
         if (!complete)
           throw new Error(
@@ -203,21 +198,14 @@ export async function generatePage(request: Request) {
         status = "completed";
         send({ type: "done", message: assistant, code, title });
       } catch (e) {
-        const filtered = e instanceof GatewayError && e.remote?.code === "content_filter";
-        if (e instanceof GatewayError) console.error("PR IA gateway", e.code, e.ids);
-        else console.error("PR IA generation failed");
+        const filtered = e instanceof GeminiError && e.filtered;
+        console.error("PR IA generation failed");
         send({
           type: "error",
           discard: filtered,
           message: filtered
             ? "Não posso atender a esse pedido."
-            : e instanceof GatewayError
-              ? e.httpStatus === 402
-                ? "Os créditos de IA acabaram. O proprietário precisa adicionar créditos."
-                : "A IA não concluiu a resposta. Sua mensagem foi preservada; confira a criação antes de tentar novamente."
-              : e instanceof Error
-                ? e.message
-                : "Não consegui concluir.",
+            : "Não consegui concluir a resposta. Sua criação foi preservada. Tente novamente em instantes.",
         });
       } finally {
         const updated = await supabaseAdmin

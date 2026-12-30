@@ -1,143 +1,119 @@
-export class GatewayError extends Error {
-  status: number; httpStatus: number;
-  constructor(message: string, status = 500) {
-    super(message);
-    this.name = "GatewayError";
-    this.status = status; this.httpStatus = status;
+import { z } from "zod";
+
+export class GeminiError extends Error {
+  constructor(public readonly httpStatus = 500, public readonly filtered = false) {
+    super("A IA não conseguiu responder. Tente novamente em instantes.");
+    this.name = "GeminiError";
   }
 }
 
-function textOf(content: any): string {
-  if (typeof content === "string") return content;
-  if (Array.isArray(content))
-    return content.map((p) => p?.text ?? p?.content ?? "").join("");
-  return content ? String(content) : "";
-}
+type GenerationOptions = {
+  model: "gemini-2.5-flash";
+  instructions: string;
+  input: { role: "developer" | "user" | "assistant"; content: string }[];
+  max_output_tokens: number;
+  tools: { type: "function"; name: string; description: string; strict: boolean; parameters: Record<string, unknown> }[];
+};
+type GenerationEvent =
+  | { type: "response.output_text.delta"; delta: string }
+  | { type: "response.output_item.added"; item: { type: "function_call"; call_id: string } }
+  | { type: "response.function_call_arguments.delta"; delta: string }
+  | { type: "response.completed" };
 
-function toMessages(input: any[]): any[] {
-  const msgs: any[] = [];
-  for (const item of input ?? []) {
-    if (!item) continue;
-    if (item.type === "function_call") {
-      msgs.push({
-        role: "assistant",
-        content: null,
-        tool_calls: [{
-          id: item.call_id ?? item.id ?? "call_1",
-          type: "function",
-          function: { name: item.name, arguments: item.arguments ?? "{}" },
-        }],
-      });
-    } else if (item.type === "function_call_output") {
-      msgs.push({
-        role: "tool",
-        tool_call_id: item.call_id,
-        content: textOf(item.output),
-      });
-    } else if (item.role) {
-      const role = item.role === "developer" ? "system" : item.role;
-      msgs.push({ role, content: textOf(item.content) });
-    }
-  }
-  return msgs;
-}
+const chunkSchema = z.object({
+  choices: z.array(z.object({
+    delta: z.object({
+      content: z.string().nullish(),
+      refusal: z.string().nullish(),
+      tool_calls: z.array(z.object({
+        index: z.number().int(),
+        id: z.string().optional(),
+        function: z.object({ name: z.string().optional(), arguments: z.string().optional() }).optional(),
+      })).optional(),
+    }),
+    finish_reason: z.string().nullish(),
+  })).optional(),
+});
 
-export async function streamResponse(opts: any): Promise<any> {
-  const apiKey = process.env["GEMINI_API_KEY"] || opts.apiKey;
-  if (!apiKey) throw new GatewayError("GEMINI_API_KEY nao configurada", 401);
-
-  const tools = (opts.tools ?? []).map((t: any) => ({
-    type: "function",
-    function: {
-      name: t.name ?? t.function?.name,
-      description: t.description ?? t.function?.description,
-      parameters: t.parameters ?? t.function?.parameters,
-    },
-  }));
-
-  const res = await fetch(
-    "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions",
-    {
+/** Adapt Gemini's real SSE deltas to the existing app protocol. No inference retries. */
+export async function streamResponse(opts: GenerationOptions): Promise<AsyncGenerator<GenerationEvent>> {
+  const apiKey = process.env["GEMINI_API_KEY"];
+  if (!apiKey) throw new GeminiError(503);
+  let response: Response;
+  try {
+    response = await fetch("https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", {
       method: "POST",
-      signal: opts.signal,
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${apiKey}` },
       body: JSON.stringify({
-        model: process.env["GEMINI_MODEL"] || "gemini-2.5-flash",
-        messages:[...(opts.instructions ? [{ role: "system", content: opts.instructions }] : []), ... toMessages(opts.input)],
-        tools: tools.length ? tools : undefined,
-        tool_choice: tools.length ? "auto" : undefined,
+        model: opts.model,
+        messages: [
+          { role: "system", content: opts.instructions },
+          ...opts.input.map((m) => ({ role: m.role === "developer" ? "system" : m.role, content: m.content })),
+        ],
+        max_tokens: opts.max_output_tokens,
+        tools: opts.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
+        tool_choice: "auto",
         stream: true,
-        stream_options: { include_usage: true },
       }),
-    },
-  );
-
-  if (!res.ok || !res.body) {
-    const body = await res.text().catch(() => "");
-    throw new GatewayError(`Gemini ${res.status}: ${body.slice(0, 300)}`, res.status);
+    });
+  } catch { throw new GeminiError(); }
+  if (!response.ok || !response.body) {
+    await response.body?.cancel();
+    throw new GeminiError(response.status);
   }
-
-  const reader = res.body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let text = "";
-  let usage: any = undefined;
-  const calls = new Map<number, any>();
-
-  const handle = (data: string) => {
-    if (!data || data === "[DONE]") return;
-    let chunk: any;
-    try { chunk = JSON.parse(data); } catch { return; }
-    if (chunk.usage) usage = chunk.usage;
-    const delta = chunk.choices?.[0]?.delta;
-    if (!delta) return;
-    if (delta.content) {
-      text += delta.content;
-      opts.onEvent?.({ type: "response.output_text.delta", delta: delta.content });
-    }
-    for (const tc of delta.tool_calls ?? []) {
-      const i = tc.index ?? 0;
-      const cur = calls.get(i) ?? { id: tc.id ?? `call_${i}`, name: "", arguments: "" };
-      if (tc.id) cur.id = tc.id;
-      if (tc.function?.name) cur.name = tc.function.name;
-      if (tc.function?.arguments) {
-        cur.arguments += tc.function.arguments;
-        opts.onEvent?.({
-          type: "response.function_call_arguments.delta",
-          delta: tc.function.arguments,
-        });
+  const body = response.body;
+  return (async function* (): AsyncGenerator<GenerationEvent> {
+    const reader = body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let terminal = false;
+    let finished = false;
+    const calls = new Set<number>();
+    function* receive(frame: string): Generator<GenerationEvent> {
+      const data = frame.split("\n").filter((line) => line.startsWith("data:")).map((line) => line.slice(5).trimStart()).join("\n").trim();
+      if (!data) return;
+      if (data === "[DONE]") { terminal = true; return; }
+      if (terminal || finished) {
+        // Usage-only frames are allowed after the finish reason, but no more output.
+        const chunk = chunkSchema.parse(JSON.parse(data));
+        if (chunk.choices?.length) throw new GeminiError();
+        return;
       }
-      calls.set(i, cur);
+      const chunk = chunkSchema.parse(JSON.parse(data));
+      const choice = chunk.choices?.[0];
+      if (!choice) return;
+      if (choice.delta.refusal || choice.finish_reason === "content_filter") throw new GeminiError(400, true);
+      if (choice.delta.content) yield { type: "response.output_text.delta", delta: choice.delta.content };
+      for (const call of choice.delta.tool_calls ?? []) {
+        if (!calls.has(call.index)) {
+          if (calls.size || call.function?.name !== "apply_project") throw new GeminiError();
+          calls.add(call.index);
+          yield { type: "response.output_item.added", item: { type: "function_call", call_id: call.id || `call_${call.index}` } };
+        }
+        if (call.function?.arguments) yield { type: "response.function_call_arguments.delta", delta: call.function.arguments };
+      }
+      if (choice.finish_reason) {
+        if (choice.finish_reason !== (calls.size ? "tool_calls" : "stop")) throw new GeminiError();
+        finished = true;
+      }
     }
-  };
-
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buffer += decoder.decode(value, { stream: true });
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const line of lines) {
-      const t = line.trim();
-      if (t.startsWith("data:")) handle(t.slice(5).trim());
-    }
-  }
-  if (buffer.trim().startsWith("data:")) handle(buffer.trim().slice(5).trim());
-
-  const outputItems: any[] = [];
-  if (text)
-    outputItems.push({
-      type: "message", role: "assistant",
-      content: [{ type: "output_text", text }],
-    });
-  for (const c of calls.values())
-    outputItems.push({
-      type: "function_call", call_id: c.id, id: c.id,
-      name: c.name, arguments: c.arguments || "{}",
-    });
-
-  return { outputItems, output_text: text, usage };
+    try {
+      while (true) {
+        const { done, value } = await reader.read();
+        buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+        buffer = buffer.replace(/\r\n/g, "\n");
+        let boundary: number;
+        while ((boundary = buffer.indexOf("\n\n")) >= 0) {
+          yield* receive(buffer.slice(0, boundary));
+          buffer = buffer.slice(boundary + 2);
+        }
+        if (done) break;
+      }
+      if (buffer.trim()) yield* receive(buffer);
+      if (!finished || !terminal) throw new GeminiError();
+      yield { type: "response.completed" };
+    } catch (error) {
+      throw error instanceof GeminiError ? error : new GeminiError();
+    } finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }
+  })();
 }
