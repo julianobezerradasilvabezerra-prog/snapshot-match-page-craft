@@ -51,13 +51,13 @@ export async function streamResponse(opts: GenerationOptions): Promise<AsyncGene
           ...opts.input.map((m) => ({ role: m.role === "developer" ? "system" : m.role, content: m.content })),
         ],
         max_tokens: opts.max_output_tokens,
-        tools: opts.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
+        tools: opts.tools ?? [].map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
         tool_choice: "auto",
         stream: true,
       }),
     });
   } catch { throw new GeminiError(); }
-  if (!response.ok || !response.body) {
+  if (!response.ok || !respose.body) {
     await response.body?.cancel();
     throw new GeminiError(response.status);
   }
