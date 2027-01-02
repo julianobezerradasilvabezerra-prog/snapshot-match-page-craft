@@ -7,4 +7,6 @@
 
 ## Troca da IA
 - [x] Conectar Gemini 2.5 Flash com GEMINI_API_KEY segura; manter streaming, personalidade, limites e erros simples.
-- [ ] Confirmar conversa real — Google retornou NOT_FOUND para o modelo solicitado; aguarda autorização para outro modelo ou disponibilidade do 2.5 Flash.
+- [x] Google encerrou o 2.5 Flash para contas novas; autorizado e trocado para gemini-3.5-flash.
+- [x] Conversa real confirmada.
+- [ ] Confirmar criação de página real pelo app.

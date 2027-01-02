@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { GeminiError, streamResponse } from "@/lib/gemini.server";
 const options = {
-  model: "gemini-2.5-flash" as const,
+  model: "gemini-3.5-flash" as const,
   instructions: "Você é PR IA. Converse em português brasileiro.",
   input: [{ role: "user" as const, content: "Oi" }],
   max_output_tokens: 12000,
@@ -27,7 +27,7 @@ describe("streaming Gemini", () => {
     for await (const e of await streamResponse(options)) events.push(e);
     expect(events).toEqual([{ type: "response.output_text.delta", delta: "Olá!" }, { type: "response.completed" }]);
     const request = JSON.parse(fetchMock.mock.calls[0]?.[1].body);
-    expect(request.model).toBe("gemini-2.5-flash");
+    expect(request.model).toBe("gemini-3.5-flash");
     expect(request.stream).toBe(true);
     expect(request.max_tokens).toBe(12000);
     expect(request.messages).toEqual([{ role: "system", content: options.instructions }, ...options.input]);
@@ -42,6 +42,16 @@ describe("streaming Gemini", () => {
       { type: "response.output_item.added", item: { type: "function_call", call_id: "call_0" } },
       { type: "response.function_call_arguments.delta", delta: '{"html":"' },
       { type: "response.function_call_arguments.delta", delta: '<html></html>"}' },
+      { type: "response.completed" },
+    ]);
+  });
+  it("aceita a chamada do Gemini 3 sem índice e encerrada com stop", async () => {
+    mockStream([frame({ tool_calls: [{ id: "call_9", function: { name: "apply_project", arguments: '{"title":"Loja"}' } }] }), frame({}, "stop"), "data: [DONE]"]);
+    const events = [];
+    for await (const e of await streamResponse(options)) events.push(e);
+    expect(events).toEqual([
+      { type: "response.output_item.added", item: { type: "function_call", call_id: "call_9" } },
+      { type: "response.function_call_arguments.delta", delta: '{"title":"Loja"}' },
       { type: "response.completed" },
     ]);
   });

@@ -8,7 +8,7 @@ export class GeminiError extends Error {
 }
 
 type GenerationOptions = {
-  model: "gemini-2.5-flash";
+  model: "gemini-3.5-flash";
   instructions: string;
   input: { role: "developer" | "user" | "assistant"; content: string }[];
   max_output_tokens: number;
@@ -26,7 +26,7 @@ const chunkSchema = z.object({
       content: z.string().nullish(),
       refusal: z.string().nullish(),
       tool_calls: z.array(z.object({
-        index: z.number().int(),
+        index: z.number().int().optional(),
         id: z.string().optional(),
         function: z.object({ name: z.string().optional(), arguments: z.string().optional() }).optional(),
       })).optional(),
@@ -51,13 +51,13 @@ export async function streamResponse(opts: GenerationOptions): Promise<AsyncGene
           ...opts.input.map((m) => ({ role: m.role === "developer" ? "system" : m.role, content: m.content })),
         ],
         max_tokens: opts.max_output_tokens,
-        tools: opts.tools ?? [].map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
+        tools: opts.tools.map((t) => ({ type: "function", function: { name: t.name, description: t.description, parameters: t.parameters } })),
         tool_choice: "auto",
         stream: true,
       }),
     });
   } catch { throw new GeminiError(); }
-  if (!response.ok || !respose.body) {
+  if (!response.ok || !response.body) {
     await response.body?.cancel();
     throw new GeminiError(response.status);
   }
@@ -84,16 +84,19 @@ export async function streamResponse(opts: GenerationOptions): Promise<AsyncGene
       if (!choice) return;
       if (choice.delta.refusal || choice.finish_reason === "content_filter") throw new GeminiError(400, true);
       if (choice.delta.content) yield { type: "response.output_text.delta", delta: choice.delta.content };
-      for (const call of choice.delta.tool_calls ?? []) {
-        if (!calls.has(call.index)) {
+      for (const [position, call] of (choice.delta.tool_calls ?? []).entries()) {
+        // Gemini 3 may omit the index; a call is then identified by its position.
+        const index = call.index ?? position;
+        if (!calls.has(index)) {
           if (calls.size || call.function?.name !== "apply_project") throw new GeminiError();
-          calls.add(call.index);
-          yield { type: "response.output_item.added", item: { type: "function_call", call_id: call.id || `call_${call.index}` } };
+          calls.add(index);
+          yield { type: "response.output_item.added", item: { type: "function_call", call_id: call.id || `call_${index}` } };
         }
         if (call.function?.arguments) yield { type: "response.function_call_arguments.delta", delta: call.function.arguments };
       }
       if (choice.finish_reason) {
-        if (choice.finish_reason !== (calls.size ? "tool_calls" : "stop")) throw new GeminiError();
+        // Gemini may finish a tool call with "stop"; truncation and filtering never confirm.
+        if (choice.finish_reason !== "stop" && !(calls.size && choice.finish_reason === "tool_calls")) throw new GeminiError();
         finished = true;
       }
     }
